@@ -1,0 +1,4 @@
+# No runtime dependencies beyond what JobDocs itself already bundles
+# (PyQt6, core/, shared/) -- this plugin adds nothing new there.
+# Only needed to run tests/test_crit_dims_logic.py standalone.
+pytest

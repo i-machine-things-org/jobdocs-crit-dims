@@ -1,0 +1,78 @@
+# Crit Dims — private JobDocs plugin
+
+Finds Critical Dimension checklist sheets for a drawing/part number and
+symlinks them into the matching **open** job folder(s). Private, single-user
+tool — not part of the public [JobDocs](https://github.com/i-machine-things-org/JobDocs)
+repo, and not published anywhere JobDocs itself gets distributed.
+
+Follows the same "external plugin" convention the now-retired Report Fixer
+used (see JobDocs' `.claude/CLAUDE.md` Rule 3b): loaded at runtime from the
+`plugins/` folder next to the installed `JobDocs.exe`, never merged into
+JobDocs itself.
+
+## What it does
+
+1. You type a drawing or part number into the **Crit Dims** tab.
+2. It asks JobBOSS which jobs are currently **Active** (same query JobDocs'
+   own Search tab uses for "Active Jobs Only").
+3. It searches the local job index for open jobs matching that
+   drawing/part number.
+4. It scans your configured Crit Dim Checklists folder for files whose name
+   contains that same term.
+5. It symlinks every match into the matching job's folder, and shows a
+   results table (double-click a row to open that job's folder).
+
+It also does a best-effort annotation of the built-in Search tab: a drawing
+that already has a checklist on file gets `[CD]` appended in Strict-Format
+search results. **This only covers Strict Format search** — "Search All
+Folders" mode walks the filesystem directly and never goes through the code
+path this plugin patches, so it isn't annotated there. Fixing that for real
+would mean a change in the JobDocs repo itself, not a plugin — out of scope
+here.
+
+## Setup
+
+1. Copy this entire folder into JobDocs' `plugins/` directory, next to
+   `JobDocs.exe` (so the final path is `...\JobDocs\plugins\jobdocs-crit-dims\`).
+2. Launch JobDocs. A **Crit Dims** tab appears.
+3. In that tab, click **Browse…** and point it at your Crit Dim Checklists
+   folder. This is saved to `crit_dims_settings.json`, right next to
+   `module.py` in this plugin's own folder — **never** committed to this
+   repo (gitignored) and never written into JobDocs' own `settings.json`.
+4. Make sure JobBOSS DB settings are already configured in JobDocs'
+   Settings → Advanced Settings (this plugin reuses that connection; it
+   doesn't ask for its own).
+
+### Windows: enable symlinks
+
+Creating a symlink on Windows needs either **Developer Mode** enabled
+(Settings → Privacy & Security → For developers) or running JobDocs
+elevated. Without one of those, every link attempt reports `failed` in the
+results table — `crit_dims_logic.link_one()` catches the `OSError` and
+reports it as a status rather than crashing, but nothing gets linked.
+
+## Development
+
+`crit_dims_logic.py` has no JobDocs or Qt imports — it's pure Python,
+testable on its own:
+
+```bash
+pip install pytest
+pytest tests/
+```
+
+`module.py` is the thin `BaseModule`/Qt wrapper around that logic and is
+not unit tested directly (same reasoning as the retired Report Fixer
+plugin's `jobboss_reports.py`/`module.py` split) — it only runs inside a
+real JobDocs process, where `core.base_module`, `core.search_index`, and
+`shared.*` are on the path.
+
+## Known limitations (quick-and-dirty, by design)
+
+- Search-tab annotation only covers Strict Format search (see above).
+- No de-duplication across runs beyond "don't overwrite an existing file
+  and recognize an already-correct symlink" — re-running the same search
+  is safe (idempotent), but there's no history/undo UI.
+- Every checklist file matching the typed term gets linked into every open
+  job matching that term — if the term is broad enough to match more than
+  one drawing/job, you'll get a link into each of them.
