@@ -84,14 +84,35 @@ class TestPlanLinks:
 
 
 class TestLinkOne:
-    def test_creates_a_symlink(self, tmp_path):
+    def test_default_is_hard_link(self, tmp_path):
+        source = tmp_path / "source.pdf"
+        source.write_bytes(b"crit dim content")
+        dest = tmp_path / "job" / "source.pdf"
+        dest.parent.mkdir()
+
+        status = link_one(source, dest)
+
+        assert status == 'linked'
+        assert not dest.is_symlink()
+        assert os.path.samefile(source, dest)
+        assert dest.read_bytes() == b"crit dim content"
+
+    def test_recognizes_an_existing_hard_link_as_already_linked(self, tmp_path):
+        source = tmp_path / "source.pdf"
+        source.write_bytes(b"x")
+        dest = tmp_path / "dest.pdf"
+        os.link(source, dest)
+
+        assert link_one(source, dest) == 'already linked'
+
+    def test_creates_a_symlink_when_configured(self, tmp_path):
         source = tmp_path / "source.pdf"
         source.write_bytes(b"crit dim content")
         dest = tmp_path / "job" / "source.pdf"
         dest.parent.mkdir()
 
         try:
-            status = link_one(source, dest)
+            status = link_one(source, dest, 'symbolic')
         except OSError:
             pytest.skip("can't create symlinks here")
 
@@ -101,7 +122,7 @@ class TestLinkOne:
         assert dest.is_symlink()
         assert dest.read_bytes() == b"crit dim content"
 
-    def test_recognizes_an_existing_correct_link_as_already_linked(self, tmp_path):
+    def test_recognizes_an_existing_symlink_as_already_linked(self, tmp_path):
         source = tmp_path / "source.pdf"
         source.write_bytes(b"x")
         dest = tmp_path / "dest.pdf"
@@ -110,7 +131,20 @@ class TestLinkOne:
         except (OSError, NotImplementedError):
             pytest.skip("can't create symlinks here")
 
-        assert link_one(source, dest) == 'already linked'
+        assert link_one(source, dest, 'symbolic') == 'already linked'
+
+    def test_copies_when_configured(self, tmp_path):
+        source = tmp_path / "source.pdf"
+        source.write_bytes(b"crit dim content")
+        dest = tmp_path / "job" / "source.pdf"
+        dest.parent.mkdir()
+
+        status = link_one(source, dest, 'copy')
+
+        assert status == 'linked'
+        assert not dest.is_symlink()
+        assert not os.path.samefile(source, dest)
+        assert dest.read_bytes() == b"crit dim content"
 
     def test_does_not_overwrite_a_different_existing_file(self, tmp_path):
         source = tmp_path / "source.pdf"
@@ -120,6 +154,16 @@ class TestLinkOne:
 
         assert link_one(source, dest) == 'exists (different file)'
         assert dest.read_bytes() == b"something else already here"
+
+    def test_does_not_overwrite_a_hard_link_to_a_different_source(self, tmp_path):
+        other_source = tmp_path / "other.pdf"
+        other_source.write_bytes(b"a different checklist")
+        source = tmp_path / "source.pdf"
+        source.write_bytes(b"x")
+        dest = tmp_path / "dest.pdf"
+        os.link(other_source, dest)
+
+        assert link_one(source, dest) == 'exists (different file)'
 
     def test_does_not_overwrite_a_symlink_to_a_different_source(self, tmp_path):
         other_source = tmp_path / "other.pdf"
@@ -132,7 +176,7 @@ class TestLinkOne:
         except (OSError, NotImplementedError):
             pytest.skip("can't create symlinks here")
 
-        assert link_one(source, dest) == 'exists (different file)'
+        assert link_one(source, dest, 'symbolic') == 'exists (different file)'
 
 
 class TestConfig:

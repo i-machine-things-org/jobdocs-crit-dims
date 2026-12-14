@@ -7,6 +7,7 @@ the path). module.py is the thin BaseModule/Qt wrapper around this.
 
 import json
 import os
+import shutil
 from pathlib import Path
 from typing import Dict, List, Tuple
 
@@ -78,24 +79,41 @@ def plan_links(job_rows: List[Dict], crit_dim_files: List[Path]) -> List[Tuple[D
     return plan
 
 
-def link_one(source: Path, dest: Path) -> str:
-    """Symlink source at dest. Returns:
-    - 'already linked': dest is a symlink that already resolves to source.
-    - 'exists (different file)': something else is already at dest --
-      never overwritten.
+def link_one(source: Path, dest: Path, link_type: str = 'hard') -> str:
+    """Link source at dest the way JobDocs itself already does elsewhere
+    (shared.utils.create_file_link() -- add_to_job/job/quote all read the
+    same 'link_type' setting, default 'hard'). Reimplemented here rather
+    than imported so this file stays JobDocs-import-free and testable on
+    its own; the semantics match.
+
+    Returns:
+    - 'already linked': dest already points at source -- same inode for a
+      hard link (os.path.samefile()), same resolved target for a symlink.
+    - 'exists (different file)': something else is already at dest -- never
+      overwritten (including a prior plain copy, which this can't verify
+      as "the same content" without re-reading both files, so it's always
+      left alone rather than guessed at).
     - 'linked': created.
-    - 'failed': os.symlink() raised (e.g. no privilege on Windows without
-      Developer Mode / admin -- see this plugin's README).
+    - 'failed': the link/copy call raised -- e.g. hard link across
+      drives/volumes, or (symbolic) no privilege on Windows without
+      Developer Mode / admin. See this plugin's README.
     """
     if dest.exists() or dest.is_symlink():
         try:
-            if dest.is_symlink() and os.path.realpath(dest) == os.path.realpath(source):
+            if link_type == 'hard' and dest.is_file() and os.path.samefile(source, dest):
+                return 'already linked'
+            if link_type == 'symbolic' and dest.is_symlink() and os.path.realpath(dest) == os.path.realpath(source):
                 return 'already linked'
         except OSError:
             pass
         return 'exists (different file)'
     try:
-        os.symlink(source, dest)
+        if link_type == 'symbolic':
+            os.symlink(source, dest)
+        elif link_type == 'copy':
+            shutil.copy2(source, dest)
+        else:
+            os.link(source, dest)
         return 'linked'
     except OSError:
         return 'failed'

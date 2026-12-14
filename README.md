@@ -1,8 +1,10 @@
 # Crit Dims — private JobDocs plugin
 
 Finds Critical Dimension checklist sheets for a drawing/part number and
-symlinks them into the matching **open** job folder(s). Private, single-user
-tool — not part of the public [JobDocs](https://github.com/i-machine-things-org/JobDocs)
+links them into the matching **open** job folder(s), using whichever link
+type (hard/symbolic/copy) is already configured in JobDocs' own Settings >
+Advanced Settings — default **hard link**. Private, single-user tool — not
+part of the public [JobDocs](https://github.com/i-machine-things-org/JobDocs)
 repo, and not published anywhere JobDocs itself gets distributed.
 
 Follows the same "external plugin" convention the now-retired Report Fixer
@@ -19,8 +21,9 @@ JobDocs itself.
    drawing/part number.
 4. It scans your configured Crit Dim Checklists folder for files whose name
    contains that same term.
-5. It symlinks every match into the matching job's folder, and shows a
-   results table (double-click a row to open that job's folder).
+5. It links every match into the matching job's folder (hard link by
+   default), and shows a results table (double-click a row to open that
+   job's folder).
 
 It also does a best-effort annotation of the built-in Search tab: a drawing
 that already has a checklist on file gets `[CD]` appended in Strict-Format
@@ -43,13 +46,18 @@ here.
    Settings → Advanced Settings (this plugin reuses that connection; it
    doesn't ask for its own).
 
-### Windows: enable symlinks
+### Link type
 
-Creating a symlink on Windows needs either **Developer Mode** enabled
-(Settings → Privacy & Security → For developers) or running JobDocs
-elevated. Without one of those, every link attempt reports `failed` in the
-results table — `crit_dims_logic.link_one()` catches the `OSError` and
-reports it as a status rather than crashing, but nothing gets linked.
+This plugin reads JobDocs' own `link_type` setting (Settings → Advanced
+Settings) — the same one `add_to_job`/`job`/`quote` already use — rather
+than forcing one. Default is **hard link**, which needs no special
+privilege and works for any file already on the same drive as the job
+folder. If that setting is switched to **symbolic**, Windows needs either
+**Developer Mode** enabled (Settings → Privacy & Security → For
+developers) or JobDocs running elevated; without one of those, every link
+attempt reports `failed` in the results table —
+`crit_dims_logic.link_one()` catches the `OSError` and reports it as a
+status rather than crashing, but nothing gets linked.
 
 ## Development
 
@@ -71,8 +79,11 @@ real JobDocs process, where `core.base_module`, `core.search_index`, and
 
 - Search-tab annotation only covers Strict Format search (see above).
 - No de-duplication across runs beyond "don't overwrite an existing file
-  and recognize an already-correct symlink" — re-running the same search
-  is safe (idempotent), but there's no history/undo UI.
+  and recognize an already-correct link" — re-running the same search is
+  safe (idempotent) for hard links and symlinks; a plain copy can't be
+  verified as "the same content" without re-reading both files, so a
+  second run with `link_type: copy` always reports the destination as
+  already occupied rather than guessing it's fine to skip.
 - Every checklist file matching the typed term gets linked into every open
   job matching that term — if the term is broad enough to match more than
   one drawing/job, you'll get a link into each of them.

@@ -1,9 +1,12 @@
 """Crit Dims — private JobDocs plugin.
 
 Finds Critical Dimension checklist sheets for a drawing/part number and
-symlinks them into the matching OPEN job folder(s). Also does a best-effort
-annotation of the built-in Search tab's Strict-Format results so a drawing
-that already has a checklist on file is marked.
+links them into the matching OPEN job folder(s), using whichever link type
+(hard/symbolic/copy) is already configured in JobDocs' own Settings >
+Advanced Settings -- the same setting add_to_job/job/quote read, default
+'hard'. Also does a best-effort annotation of the built-in Search tab's
+Strict-Format results so a drawing that already has a checklist on file is
+marked.
 
 Not part of the public JobDocs repo (see that repo's .claude/CLAUDE.md Rule
 3b for the retired Report Fixer precedent this follows: a private plugin
@@ -46,7 +49,7 @@ from .crit_dims_logic import find_crit_dim_files, link_one, load_config, normali
 class CritDimsWorker(QThread):
     """Background: fetch open job numbers from JobBOSS, find matching job
     folders in the search index, find matching Crit Dim checklist files, and
-    symlink every match. Same "blocking I/O off the GUI thread, no mid-run
+    link every match. Same "blocking I/O off the GUI thread, no mid-run
     cancel for the DB call" shape as the main JobDocs repo's
     ActiveJobsWorker/FolderNamingCheckWorker (modules/search/module.py).
     """
@@ -118,11 +121,17 @@ class CritDimsWorker(QThread):
             self.finished_ok.emit([], True)
             return
 
+        # Same setting add_to_job/job/quote already read (Settings >
+        # Advanced Settings), not a plugin-specific choice -- keeps this
+        # consistent with however the rest of JobDocs links files on this
+        # install, default 'hard' (no Developer Mode / admin requirement,
+        # unlike 'symbolic').
+        link_type = self.app_context.get_setting('link_type', 'hard')
         results = []
         for row, source, dest in plan_links(job_rows, crit_dim_files):
             if self._is_cancelled:
                 break
-            status = link_one(source, dest)
+            status = link_one(source, dest, link_type)
             results.append((row, source, dest, status))
 
         self.finished_ok.emit(results, self._is_cancelled)
@@ -213,7 +222,7 @@ class CritDimsReportDialog(QDialog):
 
 class CritDimsModule(BaseModule):
     """Tab: configure the Crit Dim Checklists root once, then search a
-    drawing/part number to symlink matching checklists into that drawing's
+    drawing/part number to link matching checklists into that drawing's
     OPEN job folder(s).
     """
 
