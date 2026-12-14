@@ -14,16 +14,22 @@ JobDocs itself.
 
 ## What it does
 
-1. You type a drawing or part number into the **Crit Dims** tab.
+1. Click **Scan Active Jobs** in the **Crit Dims** tab.
 2. It asks JobBOSS which jobs are currently **Active** (same query JobDocs'
    own Search tab uses for "Active Jobs Only").
-3. It searches the local job index for open jobs matching that
-   drawing/part number.
-4. It scans your configured Crit Dim Checklists folder for files whose name
-   contains that same term.
-5. It links every match into the matching job's folder (hard link by
-   default), and shows a results table (double-click a row to open that
-   job's folder).
+3. It pulls every one of those open jobs from the local job index (job
+   number, drawings, folder path).
+4. It lists every file in your configured Crit Dim Checklists folder.
+5. It suggests a match wherever a job's own job number or a drawing on it
+   is a substring of a checklist's filename, and shows them all in the
+   panel at the bottom of the tab — one row per (job, checklist file) pair,
+   with a **Status** column (`not linked` / `already linked` / `exists
+   (different file)`) and nothing linked yet.
+6. Rows that are `not linked` come pre-checked. Review the list (type in
+   **Filter** to narrow it by job/customer/filename, double-click or
+   right-click a row to open that job's folder), then click **Link
+   Checked** to actually create the links for whatever's still checked —
+   hard link by default, or whatever `link_type` is configured.
 
 It also does a best-effort annotation of the built-in Search tab: a drawing
 that already has a checklist on file gets `[CD]` appended in Strict-Format
@@ -78,12 +84,16 @@ real JobDocs process, where `core.base_module`, `core.search_index`, and
 ## Known limitations (quick-and-dirty, by design)
 
 - Search-tab annotation only covers Strict Format search (see above).
-- No de-duplication across runs beyond "don't overwrite an existing file
-  and recognize an already-correct link" — re-running the same search is
-  safe (idempotent) for hard links and symlinks; a plain copy can't be
-  verified as "the same content" without re-reading both files, so a
-  second run with `link_type: copy` always reports the destination as
-  already occupied rather than guessing it's fine to skip.
-- Every checklist file matching the typed term gets linked into every open
-  job matching that term — if the term is broad enough to match more than
-  one drawing/job, you'll get a link into each of them.
+- No de-duplication across scans beyond "don't overwrite an existing file
+  and recognize an already-correct link" — re-scanning/re-linking is safe
+  (idempotent) for hard links and symlinks; a plain copy can't be verified
+  as "the same content" without re-reading both files, so with
+  `link_type: copy` a dest that already exists always shows `exists
+  (different file)` rather than guessing it's fine to skip.
+- A job with a short/generic job number or drawing name can pick up a
+  checklist filename match that isn't actually meant for it — substring
+  matching has no notion of "exact" or "intended." Review the suggestions
+  panel before clicking Link Checked, especially anything you didn't
+  expect.
+- Scanning is a snapshot: it doesn't re-run itself when jobs open/close or
+  checklists are added — click Scan Active Jobs again for a fresh pass.

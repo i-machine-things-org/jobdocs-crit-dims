@@ -40,8 +40,11 @@ def save_config(config: Dict, path: Path = None) -> None:
         json.dump(config, f, indent=2)
 
 
-def find_crit_dim_files(root: str, term: str) -> List[Path]:
-    """Every file under root whose name contains term (case-insensitive).
+def list_crit_dim_files(root: str) -> List[Path]:
+    """Every file under root, for matching against every open job's own
+    job number/drawings (see suggest_links()) -- a full scan rather than a
+    term-filtered one, since the suggestions panel covers every open job
+    at once, not one typed term at a time.
 
     Skips symlinked subdirectories during the walk (os.path.islink(), not
     the full Windows-junction-aware check JobDocs itself uses for ITAR
@@ -49,8 +52,7 @@ def find_crit_dim_files(root: str, term: str) -> List[Path]:
     multi-tenant boundary, so the stdlib-only check is enough here and
     keeps this file dependency-free).
     """
-    norm = normalize_term(term)
-    if not norm or not root or not os.path.isdir(root):
+    if not root or not os.path.isdir(root):
         return []
     matches: List[Path] = []
     for dirpath, dirnames, filenames in os.walk(root):
@@ -59,24 +61,70 @@ def find_crit_dim_files(root: str, term: str) -> List[Path]:
             full = os.path.join(dirpath, name)
             if os.path.islink(full):
                 continue
-            if norm in name.lower():
-                matches.append(Path(full))
+            matches.append(Path(full))
     return matches
 
 
-def plan_links(job_rows: List[Dict], crit_dim_files: List[Path]) -> List[Tuple[Dict, Path, Path]]:
-    """(job_row, source, dest) for every job-row x crit-dim-file pair --
-    every matching checklist goes into every matching open job's folder.
+def job_identifiers(row: Dict) -> List[str]:
+    """A job row's own job number plus every drawing on it -- anything a
+    Crit Dim checklist filename might be named after.
     """
-    plan = []
+    ids = []
+    job_number = (row.get('job_number') or '').strip()
+    if job_number:
+        ids.append(job_number)
+    for drawing in row.get('drawings') or []:
+        drawing = (drawing or '').strip()
+        if drawing:
+            ids.append(drawing)
+    return ids
+
+
+def suggest_links(job_rows: List[Dict], crit_dim_files: List[Path]) -> List[Tuple[Dict, Path]]:
+    """(job_row, source) for every job whose OWN job number or a drawing on
+    it appears (case-insensitive substring) in a checklist file's name.
+    Every open job is checked against every checklist file -- this is the
+    "scan everything, suggest matches" pass; nothing is linked yet (see
+    link_status()/link_one()).
+    """
+    suggestions = []
+    named = [(source, source.name.lower()) for source in crit_dim_files]
     for row in job_rows:
         job_path = row.get('path')
         if not job_path or not os.path.isdir(job_path):
             continue
-        for source in crit_dim_files:
-            dest = Path(job_path) / source.name
-            plan.append((row, source, dest))
-    return plan
+        ids = [i.lower() for i in job_identifiers(row)]
+        if not ids:
+            continue
+        for source, name_lower in named:
+            if any(i in name_lower for i in ids):
+                suggestions.append((row, source))
+    return suggestions
+
+
+def link_status(source: Path, dest: Path, link_type: str = 'hard') -> str:
+    """Current state of dest relative to source/link_type, without creating
+    or changing anything -- used to show the suggestions panel's Status
+    column before the user commits to linking anything.
+
+    - 'not linked': nothing at dest yet -- link_one() would create it.
+    - 'already linked': dest already points at source -- same inode for a
+      hard link (os.path.samefile()), same resolved target for a symlink.
+    - 'exists (different file)': something else is already at dest -- never
+      overwritten (including a prior plain copy, which this can't verify as
+      "the same content" without re-reading both files, so it's always
+      reported as a conflict rather than guessed at).
+    """
+    if not (dest.exists() or dest.is_symlink()):
+        return 'not linked'
+    try:
+        if link_type == 'hard' and dest.is_file() and os.path.samefile(source, dest):
+            return 'already linked'
+        if link_type == 'symbolic' and dest.is_symlink() and os.path.realpath(dest) == os.path.realpath(source):
+            return 'already linked'
+    except OSError:
+        pass
+    return 'exists (different file)'
 
 
 def link_one(source: Path, dest: Path, link_type: str = 'hard') -> str:
@@ -86,27 +134,15 @@ def link_one(source: Path, dest: Path, link_type: str = 'hard') -> str:
     than imported so this file stays JobDocs-import-free and testable on
     its own; the semantics match.
 
-    Returns:
-    - 'already linked': dest already points at source -- same inode for a
-      hard link (os.path.samefile()), same resolved target for a symlink.
-    - 'exists (different file)': something else is already at dest -- never
-      overwritten (including a prior plain copy, which this can't verify
-      as "the same content" without re-reading both files, so it's always
-      left alone rather than guessed at).
-    - 'linked': created.
-    - 'failed': the link/copy call raised -- e.g. hard link across
-      drives/volumes, or (symbolic) no privilege on Windows without
-      Developer Mode / admin. See this plugin's README.
+    Returns link_status()'s result if it's anything other than 'not
+    linked' (nothing is overwritten); otherwise attempts the link/copy and
+    returns 'linked', or 'failed' if that call raised (e.g. a hard link
+    across drives/volumes, or (symbolic) no privilege on Windows without
+    Developer Mode / admin -- see this plugin's README).
     """
-    if dest.exists() or dest.is_symlink():
-        try:
-            if link_type == 'hard' and dest.is_file() and os.path.samefile(source, dest):
-                return 'already linked'
-            if link_type == 'symbolic' and dest.is_symlink() and os.path.realpath(dest) == os.path.realpath(source):
-                return 'already linked'
-        except OSError:
-            pass
-        return 'exists (different file)'
+    status = link_status(source, dest, link_type)
+    if status != 'not linked':
+        return status
     try:
         if link_type == 'symbolic':
             os.symlink(source, dest)
