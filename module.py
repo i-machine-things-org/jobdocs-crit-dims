@@ -214,6 +214,10 @@ class CritDimsModule(BaseModule):
         ))
         root_row = QHBoxLayout()
         self.root_edit = QLineEdit(self._config.get('crit_dims_root', ''))
+        # Persist on every edit (Enter or focus-loss), not just via Browse or
+        # a successful Scan -- a path typed/pasted in and never acted on
+        # otherwise silently failed to survive a restart.
+        self.root_edit.editingFinished.connect(self._on_root_edited)
         root_row.addWidget(self.root_edit)
         browse_btn = QPushButton("Browse…")
         browse_btn.clicked.connect(self._on_browse_root)
@@ -276,14 +280,25 @@ class CritDimsModule(BaseModule):
 
     # ==================== Scan ====================
 
+    def _persist_root(self, value: str):
+        """Save value as crit_dims_root if it's actually a change -- called
+        from every path that can set the field (typing, Browse, Scan) so
+        the folder survives a restart regardless of which one was used.
+        """
+        if value != self._config.get('crit_dims_root'):
+            self._config['crit_dims_root'] = value
+            save_config(self._config)
+
+    def _on_root_edited(self):
+        self._persist_root(self.root_edit.text().strip())
+
     def _on_browse_root(self):
         current = self.root_edit.text().strip()
         chosen = QFileDialog.getExistingDirectory(self._widget, "Crit Dim Checklists Folder", current)
         if not chosen:
             return
-        self.root_edit.setText(chosen)
-        self._config['crit_dims_root'] = chosen
-        save_config(self._config)
+        self.root_edit.setText(chosen)  # setText() doesn't fire editingFinished
+        self._persist_root(chosen)
 
     def _on_cancel(self):
         if self._worker and self._worker.isRunning():
@@ -297,10 +312,7 @@ class CritDimsModule(BaseModule):
             return
         if self._worker and self._worker.isRunning():
             return
-        # Persist any manual edit to the field too, not just Browse's result.
-        if root != self._config.get('crit_dims_root'):
-            self._config['crit_dims_root'] = root
-            save_config(self._config)
+        self._persist_root(root)
 
         self._scan_id += 1
         scan_id = self._scan_id
