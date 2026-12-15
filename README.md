@@ -14,11 +14,15 @@ JobDocs itself.
 
 ## What it does
 
-1. Click **Scan Active Jobs** in the **Crit Dims** tab.
+1. Click **Scan** in the **Crit Dims** tab — leave **Job #** blank to scan
+   every open job, or type a specific job number to scope the scan to just
+   that one (matched against the job number only, not drawings/customer/
+   description, so it behaves like an actual lookup rather than a general
+   search).
 2. It asks JobBOSS which jobs are currently **Active** (same query JobDocs'
    own Search tab uses for "Active Jobs Only").
-3. It pulls every one of those open jobs from the local job index (job
-   number, drawings, folder path).
+3. It pulls the matching open job(s) from the local job index (job number,
+   drawings, folder path).
 4. It lists every file in your configured Crit Dim Checklists folder.
 5. It suggests a match wherever a job's own job number or a drawing on it
    is a substring of a checklist's filename, and shows them all in the

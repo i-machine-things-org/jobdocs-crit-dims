@@ -74,11 +74,16 @@ class CritDimsScanWorker(QThread):
     finished_ok = pyqtSignal(list, bool)
     error = pyqtSignal(str)
 
-    def __init__(self, crit_dims_root: str, link_type: str, app_context):
+    def __init__(self, crit_dims_root: str, link_type: str, app_context, job_number: str = ''):
         super().__init__()
         self.crit_dims_root = crit_dims_root
         self.link_type = link_type
         self.app_context = app_context
+        # Scopes the scan to one job number (substring match against the
+        # job_number column only -- not drawings/customer/description, so
+        # it behaves like an actual job-number lookup, not a general
+        # search). Blank means every open job, same as before.
+        self.job_number = job_number.strip()
         self._is_cancelled = False
 
     def cancel(self):
@@ -115,14 +120,20 @@ class CritDimsScanWorker(QThread):
             self.error.emit("Search index is not built yet -- open the Search tab once to build it.")
             return
 
-        self.progress_update.emit(f"Looking up {len(active_job_numbers)} open job(s)…")
+        if self.job_number:
+            self.progress_update.emit(f"Looking up job {self.job_number}…")
+        else:
+            self.progress_update.emit(f"Looking up {len(active_job_numbers)} open job(s)…")
         try:
             # An empty term matches every row (SQLite LIKE '%%'); job_numbers
-            # still scopes it to open jobs. This is the whole point of the
-            # scan -- every open job, not one typed term at a time.
+            # still scopes it to open jobs. This is the whole point of a
+            # full scan -- every open job, not one typed term at a time.
+            # A job number narrows it to job_number only (not drawings --
+            # a job number substring showing up inside someone else's
+            # drawing text would be a false match for "look up this job").
             job_rows = search_index.search_jobs(
-                '', search_customer=False, search_desc=False,
-                search_job=True, search_drawing=True,
+                self.job_number, search_customer=False, search_desc=False,
+                search_job=True, search_drawing=not self.job_number,
                 job_numbers=active_job_numbers,
             )
         except Exception as exc:
@@ -170,6 +181,7 @@ class CritDimsModule(BaseModule):
         self._suggestions: List[Tuple[Dict, object, str]] = []
 
         self.root_edit: Optional[QLineEdit] = None
+        self.job_number_edit: Optional[QLineEdit] = None
         self.filter_edit: Optional[QLineEdit] = None
         self.scan_btn: Optional[QPushButton] = None
         self.cancel_btn: Optional[QPushButton] = None
@@ -209,18 +221,27 @@ class CritDimsModule(BaseModule):
         layout.addLayout(root_row)
 
         scan_row = QHBoxLayout()
-        self.scan_btn = QPushButton("Scan Active Jobs")
+        scan_row.addWidget(QLabel("Job #:"))
+        self.job_number_edit = QLineEdit()
+        self.job_number_edit.setPlaceholderText("leave blank for all active jobs")
+        self.job_number_edit.returnPressed.connect(self._on_scan)
+        scan_row.addWidget(self.job_number_edit)
+        self.scan_btn = QPushButton("Scan")
         self.scan_btn.clicked.connect(self._on_scan)
         scan_row.addWidget(self.scan_btn)
         self.cancel_btn = QPushButton("Cancel")
         self.cancel_btn.clicked.connect(self._on_cancel)
         self.cancel_btn.hide()
         scan_row.addWidget(self.cancel_btn)
-        scan_row.addWidget(QLabel("Filter:"))
-        self.filter_edit = QLineEdit()
-        self.filter_edit.textChanged.connect(self._apply_filter)
-        scan_row.addWidget(self.filter_edit)
         layout.addLayout(scan_row)
+
+        filter_row = QHBoxLayout()
+        filter_row.addWidget(QLabel("Filter suggestions:"))
+        self.filter_edit = QLineEdit()
+        self.filter_edit.setPlaceholderText("narrows the table below, after a scan")
+        self.filter_edit.textChanged.connect(self._apply_filter)
+        filter_row.addWidget(self.filter_edit)
+        layout.addLayout(filter_row)
 
         self.status_label = QLabel("")
         layout.addWidget(self.status_label)
@@ -293,7 +314,8 @@ class CritDimsModule(BaseModule):
         # install, default 'hard' (no Developer Mode / admin requirement,
         # unlike 'symbolic').
         link_type = self.app_context.get_setting('link_type', 'hard')
-        self._worker = CritDimsScanWorker(root, link_type, self.app_context)
+        job_number = self.job_number_edit.text().strip()
+        self._worker = CritDimsScanWorker(root, link_type, self.app_context, job_number)
         self._worker.progress_update.connect(
             lambda text, sid=scan_id: self._on_progress(text, sid)
         )
